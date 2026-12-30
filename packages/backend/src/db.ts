@@ -88,6 +88,17 @@ export function initDb(): void {
       data       TEXT NOT NULL,
       fetched_at INTEGER NOT NULL
     );
+
+    -- Pending out-of-process song metadata patches for live rooms (e.g. local
+    -- CLI curation of non-favorited queued songs). Drained by the running
+    -- backend on PRAGMA data_version changes and applied via trackMeta().
+    CREATE TABLE IF NOT EXISTS room_meta_patches (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug       TEXT NOT NULL,
+      song_id    TEXT NOT NULL,
+      title      TEXT,
+      created_at INTEGER NOT NULL
+    );
   `);
   // Idempotent migration: add display_title / authors / mode columns to a
   // favorites table that predates them. CREATE TABLE IF NOT EXISTS above
@@ -151,6 +162,65 @@ export function saveRoom(slug: string, state: RoomState, lastActivity: number): 
 
 export function deleteRoom(slug: string): void {
   requireDb().prepare("DELETE FROM rooms WHERE slug = ?").run(slug);
+}
+
+/**
+ * SQLite's PRAGMA data_version increments whenever ANOTHER connection commits
+ * a write transaction to the database (e.g. local CLI curation tools).
+ */
+export function getDbDataVersion(): number {
+  return requireDb().pragma("data_version", { simple: true }) as number;
+}
+
+export interface RoomMetaPatchRow {
+  id: number;
+  slug: string;
+  songId: string;
+  title: string | null;
+  createdAt: number;
+}
+
+export function enqueueRoomMetaPatch(
+  slug: string,
+  songId: string,
+  title: string,
+): void {
+  requireDb()
+    .prepare(
+      `INSERT INTO room_meta_patches (slug, song_id, title, created_at)
+       VALUES (?, ?, ?, ?)`,
+    )
+    .run(slug, songId, title, Date.now());
+}
+
+export function drainRoomMetaPatches(): RoomMetaPatchRow[] {
+  const d = requireDb();
+  const txn = d.transaction((): RoomMetaPatchRow[] => {
+    const rows = d
+      .prepare(
+        `SELECT id, slug, song_id, title, created_at
+         FROM room_meta_patches ORDER BY id ASC`,
+      )
+      .all() as Array<{
+      id: number;
+      slug: string;
+      song_id: string;
+      title: string | null;
+      created_at: number;
+    }>;
+    if (rows.length > 0) {
+      const maxId = rows[rows.length - 1]!.id;
+      d.prepare("DELETE FROM room_meta_patches WHERE id <= ?").run(maxId);
+    }
+    return rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      songId: r.song_id,
+      title: r.title,
+      createdAt: r.created_at,
+    }));
+  });
+  return txn();
 }
 
 // ── Favorites (GLOBAL — site-wide; not scoped per user) ───────────────────

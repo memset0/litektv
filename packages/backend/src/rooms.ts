@@ -35,6 +35,10 @@ function blankState(slug: string): RoomState {
   };
 }
 
+export function getRoom(slug: string): Room | undefined {
+  return rooms.get(slug);
+}
+
 export function getOrCreateRoom(slug: string): Room {
   let r = rooms.get(slug);
   if (!r) {

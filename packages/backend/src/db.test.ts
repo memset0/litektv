@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const tmp = mkdtempSync(join(tmpdir(), "litektv-db-test-"));
@@ -11,7 +12,15 @@ const dbPath = join(tmp, "test.db");
 process.env.DB_PATH = dbPath;
 
 const dbModule = await import("./db.js");
-const { initDb, addFavorite, listFavorites, findFavorite } = dbModule;
+const {
+  initDb,
+  addFavorite,
+  listFavorites,
+  findFavorite,
+  getDbDataVersion,
+  enqueueRoomMetaPatch,
+  drainRoomMetaPatches,
+} = dbModule;
 
 beforeAll(() => {
   initDb();
@@ -68,5 +77,28 @@ describe("favorites are global (site-wide) and add-only", () => {
     const list = listFavorites();
     expect(list.some((f) => f.videoId === "shared_1")).toBe(true);
     expect(list.some((f) => f.videoId === "shared_2")).toBe(true);
+  });
+
+  it("detects out-of-connection writes via PRAGMA data_version and drains room meta patches", () => {
+    const v0 = getDbDataVersion();
+    const other = new Database(dbPath);
+    try {
+      other.prepare(
+        "UPDATE favorites SET display_title = ? WHERE source = ? AND video_id = ? AND page = ?",
+      ).run("Updated Externally", "yt", "shared_1", 0);
+      other.prepare(
+        "INSERT INTO room_meta_patches (slug, song_id, title, created_at) VALUES (?, ?, ?, ?)",
+      ).run("999999", "song-1", "Artist - Title", Date.now());
+    } finally {
+      other.close();
+    }
+    expect(getDbDataVersion()).toBeGreaterThan(v0);
+    const drained = drainRoomMetaPatches();
+    expect(drained).toHaveLength(1);
+    expect(drained[0]).toMatchObject({ slug: "999999", songId: "song-1", title: "Artist - Title" });
+    expect(drainRoomMetaPatches()).toHaveLength(0);
+
+    enqueueRoomMetaPatch("999999", "song-2", "Artist 2 - Title 2");
+    expect(drainRoomMetaPatches()).toHaveLength(1);
   });
 });

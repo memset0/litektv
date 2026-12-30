@@ -5,7 +5,9 @@ import { config } from "./config.js";
 import {
   addFavorite,
   appendFavoriteAudit,
+  drainRoomMetaPatches,
   findFavorite,
+  getDbDataVersion,
   listFavorites,
   removeFavorite,
   updateFavorite,
@@ -15,6 +17,7 @@ import { isFallbackTitle, parseRef } from "./parser.js";
 import { RateLimiter } from "./rateLimit.js";
 import {
   getOrCreateRoom,
+  getRoom,
   pushDanmaku,
   queueAdd,
   queueClear,
@@ -144,6 +147,8 @@ interface ConnState {
 /** Every active WebSocket. Favorites are global (site-wide), so any
  *  favorite mutation fans out to every connected client regardless of room. */
 const allConnections = new Set<ConnState>();
+let lastFavoritesJson: string | null = null;
+let lastDataVersion: number | null = null;
 
 function send(ws: WebSocket, payload: unknown) {
   if (ws.readyState !== ws.OPEN) return;
@@ -152,16 +157,64 @@ function send(ws: WebSocket, payload: unknown) {
 
 function sendFavoritesSnapshot(s: ConnState) {
   const list = listFavorites();
-  send(s.ws, { type: "favorites", favorites: list });
+  const payload = JSON.stringify({ type: "favorites", favorites: list });
+  lastFavoritesJson = payload;
+  if (s.ws.readyState === s.ws.OPEN) s.ws.send(payload);
 }
 
 /** Broadcast a fresh `favorites` snapshot to every connected client.
  *  Favorites are site-wide, so everyone sees the same list. */
 export function broadcastFavorites() {
   const list = listFavorites();
+  const payload = JSON.stringify({ type: "favorites", favorites: list });
+  lastFavoritesJson = payload;
   for (const conn of allConnections) {
-    send(conn.ws, { type: "favorites", favorites: list });
+    if (conn.ws.readyState === conn.ws.OPEN) {
+      conn.ws.send(payload);
+    }
   }
+}
+
+/**
+ * Poll SQLite PRAGMA data_version to detect out-of-process writes from local
+ * CLI curation tools (setFavoriteMeta, autoMetaScan, rollbackFavorites,
+ * setRoomSongMeta) and push live updates over WebSocket with no browser reload.
+ */
+export function syncExternalChanges(force = false): {
+  favoritesPushed: boolean;
+  roomPatchesApplied: number;
+} {
+  const ver = getDbDataVersion();
+  if (!force && lastDataVersion !== null && ver === lastDataVersion) {
+    return { favoritesPushed: false, roomPatchesApplied: 0 };
+  }
+
+  let roomPatchesApplied = 0;
+  const patches = drainRoomMetaPatches();
+  for (const p of patches) {
+    const room = getRoom(p.slug);
+    if (!room || p.title == null) continue;
+    trackMeta(room, p.songId, { title: p.title });
+    roomPatchesApplied += 1;
+  }
+
+  let favoritesPushed = false;
+  if (allConnections.size > 0) {
+    const list = listFavorites();
+    const payload = JSON.stringify({ type: "favorites", favorites: list });
+    if (payload !== lastFavoritesJson) {
+      lastFavoritesJson = payload;
+      for (const conn of allConnections) {
+        if (conn.ws.readyState === conn.ws.OPEN) {
+          conn.ws.send(payload);
+        }
+      }
+      favoritesPushed = true;
+    }
+  }
+
+  lastDataVersion = getDbDataVersion();
+  return { favoritesPushed, roomPatchesApplied };
 }
 
 export interface AttachWsOptions {
@@ -195,6 +248,21 @@ export function attachWs(
     }
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, slug));
   });
+
+  // Drain any pending CLI room patches immediately and watch for future
+  // out-of-process SQLite writes (favorites curation / room title patches).
+  try {
+    syncExternalChanges(true);
+  } catch {
+    // ignore if DB isn't ready in a test harness
+  }
+  setInterval(() => {
+    try {
+      syncExternalChanges();
+    } catch {
+      // best-effort; never crash the WS server
+    }
+  }, 1500).unref();
 }
 
 function dropConnection(state: ConnState) {

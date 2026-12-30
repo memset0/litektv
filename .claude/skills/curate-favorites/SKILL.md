@@ -186,10 +186,18 @@ console.log("audit rows by op:", db.prepare("SELECT op, count(*) AS n FROM favor
 '
 ```
 
-Frontend redeploy is NOT needed — the favorites snapshot is broadcast
-on every favorite mutation (each successful `setFavoriteMeta --apply`
-sends one), so any open browser tab picks up the new structured
-titles within milliseconds.
+```bash
+# Non-favorited songs in a live room's queue / current / history
+DB_PATH=$DB node $PKG/dist/setRoomSongMeta.js \
+    <roomSlug> <songId> \
+    --title "作者 - 曲名" \
+    --apply
+```
+
+Frontend redeploy and browser refresh are NOT needed — the running backend polls
+SQLite `PRAGMA data_version` every 1.5s and automatically pushes updated
+`favorites` snapshots and drained `room_meta_patches` over WebSocket to every
+open browser tab.
 
 ## Recovering from mistakes
 

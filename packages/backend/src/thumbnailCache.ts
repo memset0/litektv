@@ -1,3 +1,4 @@
+import { getOrFetchBilibiliMeta } from "./bilibiliMeta.js";
 import { type CachedThumb, getThumb, putThumb } from "./db.js";
 import type { Source } from "./types.js";
 
@@ -29,19 +30,10 @@ async function fetchYouTubeThumb(videoId: string): Promise<FetchedImage> {
 }
 
 async function fetchBilibiliThumb(videoId: string): Promise<FetchedImage> {
-  // Resolve the upstream pic URL via the same view API the parser uses,
-  // independently — keeps the cache module decoupled from the parser.
-  const isAv = /^av/i.test(videoId);
-  const qs = isAv ? `aid=${videoId.slice(2)}` : `bvid=${videoId}`;
-  const apiRes = await fetch(`https://api.bilibili.com/x/web-interface/view?${qs}`, {
-    headers: { "user-agent": BROWSER_UA, referer: "https://www.bilibili.com/" },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!apiRes.ok) throw new Error(`bili view api ${apiRes.status}`);
-  const j = (await apiRes.json()) as { code: number; data?: { pic?: string } };
-  if (j.code !== 0 || !j.data?.pic) throw new Error(`bili view api code=${j.code}`);
+  const meta = await getOrFetchBilibiliMeta(videoId);
+  if (!meta.pic) throw new Error("bili metadata missing cover");
   // Bilibili returns http://; the same path works fine over https://.
-  const picUrl = j.data.pic.replace(/^http:\/\//i, "https://");
+  const picUrl = meta.pic.replace(/^http:\/\//i, "https://");
   return fetchImage(picUrl, { referer: "https://www.bilibili.com/" });
 }
 
@@ -49,7 +41,7 @@ async function fetchBilibiliThumb(videoId: string): Promise<FetchedImage> {
  * Read a cover from cache, or fetch + cache it on miss.
  * Throws on upstream failure; the caller decides the HTTP response status.
  */
-export async function getOrFetchThumb(
+async function fetchAndCacheThumb(
   source: Source,
   videoId: string,
 ): Promise<CachedThumb> {
@@ -70,4 +62,16 @@ export async function getOrFetchThumb(
   }
   putThumb(source, videoId, fetched.mime, fetched.bytes, now);
   return { mime: fetched.mime, bytes: fetched.bytes, fetchedAt: now };
+}
+
+// Coalesce concurrent cover requests, including the CDN download and DB write.
+const pending = new Map<string, Promise<CachedThumb>>();
+
+export async function getOrFetchThumb(source: Source, videoId: string): Promise<CachedThumb> {
+  const key = `${source}:${videoId}`;
+  const running = pending.get(key);
+  if (running) return running;
+  const request = fetchAndCacheThumb(source, videoId).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
 }

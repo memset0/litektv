@@ -4,6 +4,22 @@
 
 Translate user-pasted URLs (and messy share text) into normalized song metadata. Frontend MUST delegate parsing to the backend; client-side regex is only a degraded fallback when the backend is unreachable.
 ## Requirements
+### Requirement: Shared persistent Bilibili metadata cache
+
+The backend SHALL share Bilibili metadata between link parsing, canonical-ref
+parsing and cover lookup. Successful title, pic, duration, cid and pages data
+SHALL be stored in the local SQLite database and survive restarts. Cached data
+SHALL be reused for 24 hours; an upstream refresh failure SHALL retain and serve
+stale successful data. Concurrent requests for the same video SHALL share one
+upstream lookup. Failed lookups SHALL NOT persist synthetic titles as successful
+metadata and SHALL use a 30-second retry cooldown. Browser metadata recovery
+SHALL call the backend with the canonical reference, preserving AV IDs and page.
+
+#### Scenario: Cached metadata after restart
+
+- **WHEN** metadata for a BV was fetched successfully less than 24 hours ago and the backend restarts
+- **THEN** parsing the BV SHALL return its cached title and requested page's CID without an upstream request
+
 ### Requirement: REST endpoint for parsing
 
 The backend SHALL expose `POST /api/parse-link` accepting either `{url: string, userId?: string}` (`url` is treated as raw text up to 2048 chars; the parser extracts the URL itself) OR `{ref: {source, videoId, page?}, userId?: string}` for already-canonical references. The response SHALL be `{source, videoId, page?, title, thumb?, duration?}`. The response SHALL NOT echo any input field other than those keys.

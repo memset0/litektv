@@ -81,6 +81,13 @@ export function initDb(): void {
       fetched_at INTEGER NOT NULL,
       PRIMARY KEY (source, video_id)
     );
+
+    -- Successful Bilibili metadata survives restarts, like thumbnail bytes.
+    CREATE TABLE IF NOT EXISTS bilibili_metadata (
+      video_id   TEXT PRIMARY KEY,
+      data       TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    );
   `);
   // Idempotent migration: add display_title / authors / mode columns to a
   // favorites table that predates them. CREATE TABLE IF NOT EXISTS above
@@ -442,6 +449,25 @@ export function listFavoriteAudit(
 }
 
 // ── Thumbnail cache ───────────────────────────────────────────────────────
+
+export function getBilibiliMeta(videoId: string): { data: unknown; fetchedAt: number } | null {
+  const row = requireDb()
+    .prepare("SELECT data, fetched_at FROM bilibili_metadata WHERE video_id = ?")
+    .get(videoId) as { data: string; fetched_at: number } | undefined;
+  if (!row) return null;
+  try {
+    return { data: JSON.parse(row.data), fetchedAt: row.fetched_at };
+  } catch {
+    return null;
+  }
+}
+
+export function putBilibiliMeta(videoId: string, data: unknown, fetchedAt: number): void {
+  requireDb().prepare(`
+    INSERT INTO bilibili_metadata (video_id, data, fetched_at) VALUES (?, ?, ?)
+    ON CONFLICT(video_id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at
+  `).run(videoId, JSON.stringify(data), fetchedAt);
+}
 
 export interface CachedThumb {
   mime: string;

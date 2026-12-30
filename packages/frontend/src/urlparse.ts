@@ -61,7 +61,7 @@ async function resolveShortLink(url: string): Promise<ExtractedRef> {
   throw new Error("无法解析短链：" + detail + "（请尝试粘贴完整链接）");
 }
 
-async function parseViaBackend(text: string): Promise<ParsedSong> {
+async function parseViaBackend(input: { url: string } | { ref: { source: Source; videoId: string; page?: number } }): Promise<ParsedSong> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 8000);
   let res: Response;
@@ -69,7 +69,7 @@ async function parseViaBackend(text: string): Promise<ParsedSong> {
     res = await fetch("/api/parse-link", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: text }),
+      body: JSON.stringify(input),
       signal: ctrl.signal,
     });
   } finally { clearTimeout(t); }
@@ -98,7 +98,7 @@ export async function parseAddSong(text: string): Promise<ParsedSong | Extracted
   if (!trimmed) throw new Error("请输入链接");
   const urlMatch = trimmed.match(/https?:\/\/[^\s)\]）】"'<>]+/i);
   const candidate = urlMatch ? urlMatch[0] : trimmed;
-  try { return await parseViaBackend(candidate); }
+  try { return await parseViaBackend({ url: candidate }); }
   catch (e) {
     const direct = extractFromText(candidate);
     if (direct) return direct;
@@ -193,7 +193,7 @@ export interface MetaResult {
   thumb: string | null;
 }
 
-export async function fetchMeta(song: { source: Source; videoId: string }): Promise<MetaResult> {
+export async function fetchMeta(song: { source: Source; videoId: string; page?: number }): Promise<MetaResult> {
   try {
     if (song.source === "yt") {
       const res = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${song.videoId}`);
@@ -202,18 +202,12 @@ export async function fetchMeta(song: { source: Source; videoId: string }): Prom
         return { title: j.title || null, thumb: j.thumbnail_url || thumbUrl(song) };
       }
     } else if (song.source === "bili") {
-      const proxies = ["https://api.allorigins.win/raw?url=", "https://corsproxy.io/?"];
-      for (const p of proxies) {
-        try {
-          const u = `https://api.bilibili.com/x/web-interface/view?bvid=${song.videoId}`;
-          const res = await fetch(p + encodeURIComponent(u));
-          if (!res.ok) continue;
-          const j = await res.json();
-          if (j.code === 0 && j.data) {
-            return { title: j.data.title, thumb: j.data.pic };
-          }
-        } catch {}
-      }
+      const meta = await parseViaBackend({ ref: {
+        source: song.source, videoId: song.videoId, page: song.page,
+      } });
+      // Keep the existing title if the backend is still returning a placeholder.
+      const fallback = `Bilibili ${song.videoId}`;
+      return { title: meta.title && meta.title !== fallback ? meta.title : null, thumb: meta.thumb || null };
     }
   } catch {}
   return { title: null, thumb: thumbUrl(song) };

@@ -1,3 +1,4 @@
+import { getOrFetchBilibiliMeta } from "./bilibiliMeta.js";
 import type { ParsedSongMeta, Source, SongRef } from "./types.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -121,29 +122,8 @@ async function fetchBilibiliMeta(
   videoId: string,
   page: number,
 ): Promise<Partial<ParsedSongMeta>> {
-  const isAv = /^av/i.test(videoId);
-  const qs = isAv ? `aid=${videoId.slice(2)}` : `bvid=${videoId}`;
   try {
-    const r = await fetch(`https://api.bilibili.com/x/web-interface/view?${qs}`, {
-      headers: {
-        "user-agent":
-          "Mozilla/5.0 (compatible; litektv-backend/0.1; +https://github.com/memset0/litektv)",
-        referer: "https://www.bilibili.com/",
-      },
-    });
-    if (!r.ok) return {};
-    const j = (await r.json()) as {
-      code: number;
-      data?: {
-        title?: string;
-        pic?: string;
-        duration?: number;
-        cid?: number;
-        pages?: { page: number; part: string; duration: number; cid?: number }[];
-      };
-    };
-    if (j.code !== 0 || !j.data) return {};
-    const d = j.data;
+    const d = await getOrFetchBilibiliMeta(videoId);
     let title = d.title;
     let duration = d.duration;
     // Pick the cid for the requested page; fall back to the first page's
@@ -239,4 +219,10 @@ async function finalizeMeta(ref: NormalizedRef): Promise<ParsedSongMeta> {
     thumb: `/api/thumb?source=${ref.source}&id=${encodeURIComponent(ref.videoId)}`,
     duration: meta.duration,
   };
+}
+
+/** Recognize generated placeholders so a later successful fetch can replace them. */
+export function isFallbackTitle(title: string | null | undefined, source: Source, videoId: string): boolean {
+  const label = source === "bili" ? "Bilibili" : "YouTube";
+  return !title || title === `${label} ${videoId}` || title === `${label} · ${videoId}`;
 }

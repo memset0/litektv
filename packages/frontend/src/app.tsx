@@ -481,7 +481,10 @@ export default function App() {
             <Player
               song={current}
               onMeta={(m) => {
-                if (current) updateSongMeta(current.id, { title: m.title, thumb: m.thumb });
+                if (current) updateSongMeta(current.id, {
+                  ...(m.title ? { title: m.title } : {}),
+                  ...(m.thumb ? { thumb: m.thumb } : {}),
+                });
               }}
               danmakuItems={room.danmaku}
             />

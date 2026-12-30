@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseLink, parseRef } from "./parser.js";
+import { isFallbackTitle, parseLink, parseRef } from "./parser.js";
+
+vi.mock("./db.js", () => ({
+  getBilibiliMeta: vi.fn(() => null),
+  putBilibiliMeta: vi.fn(),
+}));
 
 const ALLOWED_KEYS = ["source", "videoId", "page", "cid", "title", "thumb", "duration"];
 
 const ORIGINAL_FETCH = globalThis.fetch;
+
+it("recognizes generated titles without replacing a real title containing the BV id", () => {
+  expect(isFallbackTitle("Bilibili BV1y2q6YWEGp", "bili", "BV1y2q6YWEGp")).toBe(true);
+  expect(isFallbackTitle("Bilibili · BV1y2q6YWEGp", "bili", "BV1y2q6YWEGp")).toBe(true);
+  expect(isFallbackTitle("教学：BV1y2q6YWEGp", "bili", "BV1y2q6YWEGp")).toBe(false);
+});
 
 function mockFetch(handler: (url: string) => Response | Promise<Response>) {
   globalThis.fetch = vi.fn(async (input: unknown) => {
@@ -121,7 +132,8 @@ describe("parseRef", () => {
   });
 
   it("does not hit the redirect resolver for canonical refs", async () => {
-    await parseRef({ source: "bili", videoId: "BV1y2q6YWEGp", page: 1 });
+    const meta = await parseRef({ source: "bili", videoId: "BV1y2q6YWEGp", page: 1 });
+    expect(meta.title).toBe("ref title");
     const seen = (globalThis as unknown as { __seen: string[] }).__seen;
     // Only the metadata fetch should have happened.
     expect(seen).toHaveLength(1);

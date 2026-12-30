@@ -3,7 +3,7 @@
 Realtime room/queue/danmaku backend for [litektv](../). Implements the surface captured in the OpenSpec capabilities under [`openspec/specs/`](../../openspec/specs/) — primarily `room-state-sync`, `link-parser`, `room-persistence`, and `room-routing`:
 
 - `POST /api/parse-link` — resolve YouTube / Bilibili URLs (incl. `b23.tv` redirects) and fetch metadata.
-- `GET /api/thumb?source&id` — 302 redirect to a source thumbnail.
+- `GET /api/thumb?source&id` — serve thumbnail bytes from the local SQLite cache, fetching on a miss.
 - `GET /api/health` — liveness probe.
 - `WS /ws?room=<slug>` — per-room state sync (queue, current track, history, presence, danmaku).
 
@@ -66,3 +66,13 @@ Per `userId` (token bucket, refill over 60 s):
 ## Persistence
 
 SQLite (WAL) via `better-sqlite3`. Each room's `RoomState` is serialized as JSON in a single row keyed by slug; every mutation writes through. On startup the in-memory map is hydrated from the DB. Rooms with no subscribers and no activity for `ROOM_TTL_MS` are garbage-collected (and their row is deleted).
+
+Bilibili titles, cover URLs, durations and all multipart page/CID metadata are
+cached in `bilibili_metadata` in the same database. Successful responses are
+reused for 24 hours; failed refreshes retain the previous data. Failed metadata
+lookups have a 30-second cooldown, and concurrent requests share one fetch.
+Both link parsing and thumbnail lookup use this cache. Thumbnail image bytes
+remain in `thumbnails` for 30 days and survive restarts; they are downloaded
+on the first cover request. No login Cookie is required. Video detail requests
+use `okhttp/4.9.3` because browser User-Agents triggered HTTP 412 during testing
+(see [upstream fix](https://github.com/ucmao/media-parser/commit/d3fd0b7912a3cffbac202537242aa475037bc7df)).

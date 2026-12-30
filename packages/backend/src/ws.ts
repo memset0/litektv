@@ -11,7 +11,7 @@ import {
   updateFavorite,
   type FavoritePatch,
 } from "./db.js";
-import { parseRef } from "./parser.js";
+import { isFallbackTitle, parseRef } from "./parser.js";
 import { RateLimiter } from "./rateLimit.js";
 import {
   getOrCreateRoom,
@@ -332,11 +332,11 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
         // does not store cid in v1, so a catalog re-add for an
         // already-known favorite still needs an upstream call to
         // pick up the per-page cid).
-        const needsReparse = !title || (ref.source === "bili" && cid === undefined);
+        const needsReparse = isFallbackTitle(title, ref.source, ref.videoId) || (ref.source === "bili" && cid === undefined);
         if (needsReparse) {
           try {
             const meta = await parseRef(ref);
-            title = title ?? meta.title;
+            title = isFallbackTitle(title, ref.source, ref.videoId) ? meta.title : title;
             thumb = thumb ?? meta.thumb ?? null;
             duration = duration ?? meta.duration;
             cid = cid ?? meta.cid;
@@ -444,7 +444,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
       // the upstream call is non-fatal: title falls back to a synthetic
       // string and cid stays undefined.
       const needsReparse =
-        !title || (fav.source === "bili" && cid === undefined);
+        isFallbackTitle(title, fav.source, fav.videoId) || (fav.source === "bili" && cid === undefined);
       if (needsReparse) {
         try {
           const meta = await parseRef({
@@ -452,7 +452,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
             videoId: fav.videoId,
             page: fav.source === "bili" ? page : undefined,
           });
-          title = title ?? meta.title;
+          title = isFallbackTitle(title, fav.source, fav.videoId) ? meta.title : title;
           thumb = thumb ?? meta.thumb ?? null;
           duration = duration ?? meta.duration;
           cid = cid ?? meta.cid;

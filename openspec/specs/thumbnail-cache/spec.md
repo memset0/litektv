@@ -9,7 +9,7 @@ The backend SHALL expose `GET /api/thumb?source=<yt|bili>&id=<videoId>`:
 
 - The endpoint SHALL respond `200` with the cached image bytes and the original `content-type` (e.g. `image/jpeg`, `image/png`) plus `cache-control: public, max-age=86400`.
 - On a cache hit, bytes SHALL be read from the SQLite `thumbnails` row WITHOUT making any upstream HTTP call.
-- On a miss, the backend SHALL resolve the upstream URL, fetch it once, upsert into `thumbnails`, then serve.
+- On a miss, the backend SHALL resolve the upstream URL, fetch it once, upsert into `thumbnails`, then serve. Concurrent requests for the same cover SHALL share the download.
 - The cache key SHALL be `(source, videoId)`. Bilibili multipart `page` does NOT vary the cover, so it is not in the key.
 
 #### Scenario: First request for a YouTube cover
@@ -55,12 +55,12 @@ Schema migration SHALL run on startup (the existing `initDb()` path), idempotent
 
 ### Requirement: Best-effort eviction
 
-The cache SHALL be best-effort. Rows older than 30 days (`now - fetched_at > 30d`) MAY be re-fetched on access (lazy TTL); there is no required cron and no required size cap. A failed upstream fetch SHALL NOT poison the cache (no zero-byte rows); the request returns `502` and the next attempt re-fetches.
+The cache SHALL be best-effort. Rows older than 30 days (`now - fetched_at > 30d`) MAY be re-fetched on access (lazy TTL); there is no required cron and no required size cap. A failed upstream fetch SHALL NOT poison the cache (no zero-byte rows). Existing stale image bytes SHALL be served on refresh failure. A cold request returns `502`; metadata failures MAY impose a 30-second cooldown before the next upstream metadata request.
 
 #### Scenario: Upstream returns 5xx
 
 - **WHEN** the upstream fetch for a cold cache returns `503` or fails to connect
-- **THEN** the backend SHALL respond `502` with a small JSON error AND SHALL NOT INSERT any row into `thumbnails`; a retry shortly after SHALL try the upstream again
+- **THEN** the backend SHALL respond `502` with a small JSON error AND SHALL NOT INSERT any row into `thumbnails`; CDN download failures allow a subsequent retry, while metadata failures may wait for the cooldown
 
 ### Requirement: Unknown source rejects with 400
 

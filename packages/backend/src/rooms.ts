@@ -1,5 +1,6 @@
 import { config } from "./config.js";
 import { deleteRoom as dbDeleteRoom, loadAllRooms, saveRoom as dbSaveRoom } from "./db.js";
+import { isFallbackTitle, parseRef } from "./parser.js";
 import type { DanmakuMsg, RoomState, Song, UserPresence } from "./types.js";
 import { now, uuid } from "./util.js";
 
@@ -180,17 +181,48 @@ export function trackPrev(room: Room) {
 export function trackMeta(
   room: Room,
   id: string,
-  patch: Partial<Pick<Song, "title" | "thumb" | "duration">>,
+  patch: Partial<Pick<Song, "title" | "thumb" | "duration" | "cid">>,
 ) {
+  let matched = false;
   const apply = (s: Song) => {
+    matched = true;
     if (patch.title !== undefined) s.title = patch.title;
     if (patch.thumb !== undefined) s.thumb = patch.thumb;
     if (patch.duration !== undefined) s.duration = patch.duration;
+    if (patch.cid !== undefined) s.cid = patch.cid;
   };
   if (room.state.current?.id === id) apply(room.state.current);
   for (const s of room.state.queue) if (s.id === id) apply(s);
   for (const s of room.state.history) if (s.id === id) apply(s);
-  bump(room);
+  if (matched) bump(room);
+}
+
+/** Best-effort repair of generated placeholder titles in restored rooms. */
+export async function repairFallbackTitles(): Promise<void> {
+  for (const room of rooms.values()) {
+    const songs: Song[] = [];
+    if (room.state.current) songs.push(room.state.current);
+    songs.push(...room.state.queue, ...room.state.history);
+    for (const s of songs) {
+      if (!isFallbackTitle(s.title, s.source, s.videoId)) continue;
+      try {
+        const meta = await parseRef({
+          source: s.source,
+          videoId: s.videoId,
+          page: s.source === "bili" ? s.page : undefined,
+        });
+        if (!isFallbackTitle(meta.title, s.source, s.videoId)) {
+          trackMeta(room, s.id, {
+            title: meta.title,
+            duration: s.duration ?? meta.duration,
+            cid: s.cid ?? meta.cid,
+          });
+        }
+      } catch {
+        // best-effort; leave song untouched on failure
+      }
+    }
+  }
 }
 
 export function pushDanmaku(room: Room, msg: DanmakuMsg) {

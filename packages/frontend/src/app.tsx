@@ -415,6 +415,12 @@ export default function App() {
   const topSong = (id: string) => send({ type: "queue.top", id });
   const deleteSong = (id: string) => send({ type: "queue.remove", id });
   const shuffle = () => send({ type: "queue.shuffle" });
+  const queueMode = room.queueMode ?? "fifo";
+  const toggleQueueMode = () =>
+    send({
+      type: "queue.mode",
+      mode: queueMode === "round-robin" ? "fifo" : "round-robin",
+    });
   const advanceQueue = () => send({ type: "track.next" });
   const replayPrev = () => send({ type: "track.prev" });
   const sendDanmaku = (text: string) => send({ type: "danmaku", text });
@@ -526,13 +532,27 @@ export default function App() {
             </button>
             <div className="tab-tools">
               {tab === "queue" && (
-                <IconBtn
-                  glyph={Glyph.shuffle}
-                  title="Shuffle"
-                  color="cyan"
-                  onClick={shuffle}
-                  disabled={room.queue.length < 2}
-                />
+                <>
+                  <button
+                    type="button"
+                    className={`queue-mode-btn ${queueMode === "round-robin" ? "is-rr" : ""}`}
+                    onClick={toggleQueueMode}
+                    title={
+                      queueMode === "round-robin"
+                        ? "当前：每人轮流播放（abcabc…），点击切回顺序播放"
+                        : "当前：按点歌顺序播放，点击切换为每人轮流播放（abcabc…）"
+                    }
+                  >
+                    {queueMode === "round-robin" ? "轮流" : "顺序"}
+                  </button>
+                  <IconBtn
+                    glyph={Glyph.shuffle}
+                    title="Shuffle"
+                    color="cyan"
+                    onClick={shuffle}
+                    disabled={room.queue.length < 2}
+                  />
+                </>
               )}
             </div>
           </div>
@@ -601,6 +621,7 @@ export default function App() {
                             dragging={isDragging}
                             dropTarget={isDropTarget}
                             disableTop={i === 0}
+                            pinned={queueMode === "round-robin" && !!s.pinned}
                             displayTitle={formatSongTitle(s, favsMap)}
                           />
                         </div>

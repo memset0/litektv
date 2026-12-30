@@ -26,6 +26,7 @@ import {
   queueReorder,
   queueShuffle,
   queueTop,
+  setQueueMode,
   setUser,
   touchUser,
   trackMeta,
@@ -101,6 +102,7 @@ const incoming = z.discriminatedUnion("type", [
   z.object({ type: z.literal("queue.remove"), id: z.string() }),
   z.object({ type: z.literal("queue.shuffle") }),
   z.object({ type: z.literal("queue.clear") }),
+  z.object({ type: z.literal("queue.mode"), mode: z.enum(["fifo", "round-robin"]) }),
   z.object({ type: z.literal("track.next") }),
   z.object({ type: z.literal("track.prev") }),
   z.object({
@@ -448,6 +450,9 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
       return;
     case "queue.clear":
       queueClear(s.room);
+      return;
+    case "queue.mode":
+      setQueueMode(s.room, parsed.mode);
       return;
 
     case "track.next":

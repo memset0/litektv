@@ -7,7 +7,7 @@
 // server.
 
 import { useCallback, useEffect, useState } from "react";
-import type { Favorite, RoomState, Song, SongRef, Source } from "@litektv/types";
+import type { Favorite, QueueMode, RoomState, Song, SongRef, Source } from "@litektv/types";
 
 const ME_KEY = "ktv:me";
 
@@ -120,6 +120,7 @@ export type WsMessage =
   | { type: "queue.reorder"; id: string; toIndex: number }
   | { type: "queue.top"; id: string }
   | { type: "queue.shuffle" }
+  | { type: "queue.mode"; mode: QueueMode }
   | { type: "track.next" }
   | { type: "track.prev" }
   | { type: "track.meta"; id: string; patch: Record<string, unknown> }

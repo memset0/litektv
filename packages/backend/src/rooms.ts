@@ -1,7 +1,7 @@
 import { config } from "./config.js";
 import { deleteRoom as dbDeleteRoom, loadAllRooms, saveRoom as dbSaveRoom } from "./db.js";
 import { isFallbackTitle, parseRef } from "./parser.js";
-import type { DanmakuMsg, QueueMode, RoomState, Song, UserPresence } from "./types.js";
+import type { DanmakuMsg, RoomState, Song, UserPresence } from "./types.js";
 import { now, uuid } from "./util.js";
 
 export interface Room {
@@ -32,171 +32,12 @@ function blankState(slug: string): RoomState {
     users: {},
     danmaku: [],
     rev: 0,
-    queueMode: "fifo",
-    roundRobinOrder: [],
   };
 }
 
 function ownerKey(song: Pick<Song, "addedBy">): string {
   if (song.addedBy?.id) return `id:${song.addedBy.id}`;
   return `name:${song.addedBy?.emoji ?? ""}|${song.addedBy?.name ?? ""}`;
-}
-
-function ensureFifoOrders(queue: Song[]): void {
-  let maxOrder = 0;
-  for (const s of queue) {
-    if (typeof s.fifoOrder === "number" && Number.isFinite(s.fifoOrder)) {
-      if (s.fifoOrder > maxOrder) maxOrder = s.fifoOrder;
-    }
-  }
-  for (const s of queue) {
-    if (typeof s.fifoOrder !== "number" || !Number.isFinite(s.fifoOrder)) {
-      maxOrder += 1;
-      s.fifoOrder = maxOrder;
-    }
-  }
-}
-
-function nextFifoOrder(queue: Song[]): number {
-  let maxOrder = 0;
-  for (const s of queue) {
-    if (typeof s.fifoOrder === "number" && s.fifoOrder > maxOrder) {
-      maxOrder = s.fifoOrder;
-    }
-  }
-  return maxOrder + 1;
-}
-
-function minFifoOrder(queue: Song[]): number {
-  let minOrder = 1;
-  let hasAny = false;
-  for (const s of queue) {
-    if (typeof s.fifoOrder === "number" && (!hasAny || s.fifoOrder < minOrder)) {
-      minOrder = s.fifoOrder;
-      hasAny = true;
-    }
-  }
-  return hasAny ? minOrder : 1;
-}
-
-function rotateOwnerToBack(state: RoomState, key: string): void {
-  const order = (state.roundRobinOrder ?? []).filter((k) => k !== key);
-  order.push(key);
-  state.roundRobinOrder = order;
-}
-
-/**
- * Reorder `state.queue` in-place for round-robin mode:
- *  - Explicitly pinned songs stay at the very front in their relative order.
- *  - Unpinned songs are grouped by owner (each owner's songs stay in their
- *    relative order) and interleaved round-by-round according to
- *    `state.roundRobinOrder` (with newly-seen owners appended in first-seen order).
- */
-function applyRoundRobin(state: RoomState): void {
-  const pinned: Song[] = [];
-  const buckets = new Map<string, Song[]>();
-  const firstSeen: string[] = [];
-
-  for (const s of state.queue) {
-    if (s.pinned) {
-      pinned.push(s);
-      continue;
-    }
-    const k = ownerKey(s);
-    let list = buckets.get(k);
-    if (!list) {
-      list = [];
-      buckets.set(k, list);
-      firstSeen.push(k);
-    }
-    list.push(s);
-  }
-
-  // Build active turn cycle: existing roundRobinOrder entries that still have
-  // unpinned songs, with newly-seen owners inserted ahead of the currently
-  // singing owner (if that owner is at the tail) so newcomers get a turn
-  // before the current singer goes twice in a row.
-  const activeSet = new Set(firstSeen);
-  const existing = (state.roundRobinOrder ?? []).filter((k) => activeSet.has(k));
-  const existingSet = new Set(existing);
-  const newcomers = firstSeen.filter((k) => !existingSet.has(k));
-  const currentOwner = state.current ? ownerKey(state.current) : null;
-  let cycle: string[];
-  if (
-    newcomers.length > 0 &&
-    currentOwner &&
-    existing.length > 0 &&
-    existing[existing.length - 1] === currentOwner
-  ) {
-    cycle = [...existing.slice(0, -1), ...newcomers, currentOwner];
-  } else {
-    cycle = [...existing, ...newcomers];
-  }
-
-  // Prune stale owners that have no songs left (keep current's owner at the
-  // tail so they don't immediately jump ahead when they add their next song).
-  const nextOrder = [...cycle];
-  if (currentOwner && !activeSet.has(currentOwner)) {
-    nextOrder.push(currentOwner);
-  }
-  state.roundRobinOrder = nextOrder;
-
-  const interleaved: Song[] = [];
-  let remaining = true;
-  while (remaining) {
-    remaining = false;
-    for (const k of cycle) {
-      const list = buckets.get(k);
-      if (list && list.length > 0) {
-        interleaved.push(list.shift()!);
-        if (list.length > 0) remaining = true;
-      }
-    }
-  }
-
-  state.queue = [...pinned, ...interleaved];
-}
-
-export function setQueueMode(room: Room, mode: QueueMode): void {
-  const currentMode: QueueMode = room.state.queueMode ?? "fifo";
-  if (currentMode === mode) return;
-
-  ensureFifoOrders(room.state.queue);
-  room.state.queueMode = mode;
-
-  if (mode === "round-robin") {
-    // Seed turn cycle from current queue order, placing whoever is currently
-    // singing at the back so the next person gets the next turn.
-    const seen: string[] = [];
-    for (const s of room.state.queue) {
-      const k = ownerKey(s);
-      if (!seen.includes(k)) seen.push(k);
-    }
-    if (room.state.current) {
-      const curOwner = ownerKey(room.state.current);
-      const filtered = seen.filter((k) => k !== curOwner);
-      filtered.push(curOwner);
-      room.state.roundRobinOrder = filtered;
-    } else {
-      room.state.roundRobinOrder = seen;
-    }
-    applyRoundRobin(room.state);
-  } else {
-    // Switch back to FIFO: keep any pinned songs at the front (in their pinned
-    // order), restore unpinned songs to ascending fifoOrder, and clear pinned.
-    const pinned = room.state.queue.filter((s) => s.pinned);
-    const rest = room.state.queue
-      .filter((s) => !s.pinned)
-      .sort((a, b) => (a.fifoOrder ?? 0) - (b.fifoOrder ?? 0));
-    room.state.queue = [...pinned, ...rest];
-    for (const s of room.state.queue) {
-      delete s.pinned;
-    }
-    room.state.queue.forEach((s, idx) => {
-      s.fifoOrder = idx + 1;
-    });
-  }
-  bump(room);
 }
 
 export function getRoom(slug: string): Room | undefined {
@@ -259,22 +100,15 @@ export function pruneOfflineUsers(room: Room) {
 }
 
 export function queueAdd(room: Room, song: Omit<Song, "id" | "addedAt"> & { id?: string }) {
-  ensureFifoOrders(room.state.queue);
   const fullSong: Song = {
     ...song,
     id: song.id ?? uuid(),
     addedAt: now(),
-    fifoOrder: nextFifoOrder(room.state.queue),
   };
-  delete fullSong.pinned;
   if (!room.state.current) {
     room.state.current = fullSong;
-    rotateOwnerToBack(room.state, ownerKey(fullSong));
   } else {
     room.state.queue.push(fullSong);
-    if (room.state.queueMode === "round-robin") {
-      applyRoundRobin(room.state);
-    }
   }
   bump(room);
 }
@@ -283,9 +117,6 @@ export function queueRemove(room: Room, id: string) {
   const idx = room.state.queue.findIndex((s) => s.id === id);
   if (idx < 0) return;
   room.state.queue.splice(idx, 1);
-  if (room.state.queueMode === "round-robin") {
-    applyRoundRobin(room.state);
-  }
   bump(room);
 }
 
@@ -297,11 +128,6 @@ export function queueMove(room: Room, id: string, delta: -1 | 1) {
   if (target < 0 || target >= q.length) return;
   const [item] = q.splice(idx, 1);
   q.splice(target, 0, item!);
-  if (room.state.queueMode !== "round-robin") {
-    q.forEach((s, i) => {
-      s.fifoOrder = i + 1;
-    });
-  }
   bump(room);
 }
 
@@ -310,15 +136,7 @@ export function queueTop(room: Room, id: string) {
   const idx = q.findIndex((s) => s.id === id);
   if (idx <= 0) return;
   const [item] = q.splice(idx, 1);
-  if (!item) return;
-  if (room.state.queueMode === "round-robin") {
-    item.pinned = true;
-    q.unshift(item);
-    applyRoundRobin(room.state);
-  } else {
-    item.fifoOrder = minFifoOrder(q) - 1;
-    q.unshift(item);
-  }
+  q.unshift(item!);
   bump(room);
 }
 
@@ -329,57 +147,64 @@ export function queueReorder(room: Room, id: string, toIndex: number) {
   const clamped = Math.max(0, Math.min(toIndex, q.length - 1));
   if (clamped === idx) return;
   const [item] = q.splice(idx, 1);
-  if (!item) return;
-  q.splice(clamped, 0, item);
-
-  if (room.state.queueMode === "round-robin") {
-    const pinnedCount = q.filter((s) => s.pinned && s.id !== item.id).length;
-    if (clamped === 0 || clamped < pinnedCount) {
-      item.pinned = true;
-    } else {
-      delete item.pinned;
-      // Preserve the dragged item's new order relative to the same owner's songs.
-      const k = ownerKey(item);
-      const sameOwner = q.filter((s) => !s.pinned && ownerKey(s) === k);
-      const sortedOrders = sameOwner
-        .map((s) => s.fifoOrder ?? 0)
-        .sort((a, b) => a - b);
-      sameOwner.forEach((s, i) => {
-        s.fifoOrder = sortedOrders[i]!;
-      });
-    }
-    applyRoundRobin(room.state);
-  } else {
-    q.forEach((s, i) => {
-      s.fifoOrder = i + 1;
-    });
-  }
+  q.splice(clamped, 0, item!);
   bump(room);
 }
 
 export function queueShuffle(room: Room) {
   const q = room.state.queue;
-  const shuffleArr = <T,>(arr: T[]) => {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j]!, arr[i]!];
-    }
-  };
-  if (room.state.queueMode === "round-robin") {
-    const pinned = q.filter((s) => s.pinned);
-    const unpinned = q.filter((s) => !s.pinned);
-    shuffleArr(unpinned);
-    const owners = [...new Set(unpinned.map((s) => ownerKey(s)))];
-    shuffleArr(owners);
-    room.state.roundRobinOrder = owners;
-    room.state.queue = [...pinned, ...unpinned];
-    applyRoundRobin(room.state);
-  } else {
-    shuffleArr(q);
-    q.forEach((s, i) => {
-      s.fifoOrder = i + 1;
-    });
+  for (let i = q.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [q[i], q[j]] = [q[j]!, q[i]!];
   }
+  bump(room);
+}
+
+/**
+ * One-shot sort: interleave pending queue songs fairly by person (abcabcabab...),
+ * preserving each person's relative song order and leaving `history` untouched.
+ * If someone is currently singing, they rotate to the back of the first round so
+ * another singer goes next.
+ */
+export function queueInterleave(room: Room) {
+  const q = room.state.queue;
+  if (q.length < 2) return;
+
+  const buckets = new Map<string, Song[]>();
+  const owners: string[] = [];
+  for (const s of q) {
+    const k = ownerKey(s);
+    let list = buckets.get(k);
+    if (!list) {
+      list = [];
+      buckets.set(k, list);
+      owners.push(k);
+    }
+    list.push(s);
+  }
+  if (owners.length < 2) return;
+
+  let cycle = owners;
+  if (room.state.current) {
+    const curOwner = ownerKey(room.state.current);
+    if (buckets.has(curOwner)) {
+      cycle = [...owners.filter((k) => k !== curOwner), curOwner];
+    }
+  }
+
+  const next: Song[] = [];
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const k of cycle) {
+      const list = buckets.get(k);
+      if (list && list.length > 0) {
+        next.push(list.shift()!);
+        if (list.length > 0) remaining = true;
+      }
+    }
+  }
+  room.state.queue = next;
   bump(room);
 }
 
@@ -391,18 +216,9 @@ export function queueClear(room: Room) {
 export function trackNext(room: Room) {
   if (room.state.current) {
     const finished: Song = { ...room.state.current, finishedAt: now() };
-    delete finished.pinned;
     room.state.history.push(finished);
   }
-  const next = room.state.queue.shift() ?? null;
-  if (next) {
-    delete next.pinned;
-    rotateOwnerToBack(room.state, ownerKey(next));
-  }
-  room.state.current = next;
-  if (room.state.queueMode === "round-robin") {
-    applyRoundRobin(room.state);
-  }
+  room.state.current = room.state.queue.shift() ?? null;
   bump(room);
 }
 
@@ -412,17 +228,10 @@ export function trackPrev(room: Room) {
   if (room.state.current) {
     const c = { ...room.state.current };
     delete c.finishedAt;
-    if (room.state.queueMode === "round-robin") {
-      c.pinned = true;
-    }
     room.state.queue.unshift(c);
   }
   delete prev.finishedAt;
-  delete prev.pinned;
   room.state.current = prev;
-  if (room.state.queueMode === "round-robin") {
-    applyRoundRobin(room.state);
-  }
   bump(room);
 }
 

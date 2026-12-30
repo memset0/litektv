@@ -318,7 +318,7 @@
 }
 .tab-clear:hover:not(:disabled) { border-color: var(--neon-pink); color: var(--neon-pink); }
 .tab-clear:disabled { opacity: 0.35; cursor: not-allowed; }
-.queue-mode-btn {
+.queue-sort-btn {
   height: 28px;
   padding: 0 10px;
   border-radius: 8px;
@@ -330,25 +330,14 @@
   cursor: pointer;
   transition: all 0.15s;
 }
-.queue-mode-btn:hover {
-  border-color: var(--neon-cyan);
-  color: var(--ink);
-}
-.queue-mode-btn.is-rr {
-  background: rgba(44, 245, 255, 0.16);
+.queue-sort-btn:hover:not(:disabled) {
   border-color: var(--neon-cyan);
   color: var(--neon-cyan);
   box-shadow: 0 0 12px rgba(44, 245, 255, 0.32);
 }
-.song-card-pin {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(255, 46, 166, 0.2);
-  border: 1px solid rgba(255, 46, 166, 0.45);
-  color: var(--neon-pink);
-  flex-shrink: 0;
+.queue-sort-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .list-scroll {

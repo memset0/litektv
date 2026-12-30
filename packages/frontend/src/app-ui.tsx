@@ -394,7 +394,6 @@ export function CoverThumb({ source, videoId }: CoverThumbProps) {
 
 export type MetaBit =
   | { kind: "src"; source: Source }
-  | { kind: "pin" }
   | { kind: "by"; name: string; emoji: string }
   | { kind: "time"; ts: number }
   | { kind: "now" };
@@ -433,7 +432,6 @@ export function SongCard({
   const bits: MetaBit[] = Array.isArray(meta) ? meta : [];
   const byBit = bits.find((b): b is Extract<MetaBit, { kind: "by" }> => b.kind === "by");
   const srcBit = bits.find((b): b is Extract<MetaBit, { kind: "src" }> => b.kind === "src");
-  const pinBit = bits.find((b): b is Extract<MetaBit, { kind: "pin" }> => b.kind === "pin");
   const timeBit = bits.find((b): b is Extract<MetaBit, { kind: "time" }> => b.kind === "time");
   const nowBit = bits.find((b): b is Extract<MetaBit, { kind: "now" }> => b.kind === "now");
   const showDot = byBit && timeBit;
@@ -451,7 +449,6 @@ export function SongCard({
               {srcBit.source === "yt" ? "YT" : srcBit.source === "ncm" ? "网易云" : "Bili"}
             </span>
           ) : null}
-          {pinBit ? <span className="song-card-pin">置顶</span> : null}
           {byBit ? (
             <span className="song-card-by">
               <span className="song-card-by-emoji">{byBit.emoji}</span>
@@ -485,8 +482,6 @@ interface QueueRowProps {
    * an unintentional click should not look identical to a meaningful one.
    */
   disableTop?: boolean;
-  /** True when this row is explicitly pinned ahead of round-robin rotation. */
-  pinned?: boolean;
   /**
    * Override the rendered title. Parent computes via formatSongTitle so
    * favorited songs with full manual metadata get the structured form. If
@@ -506,7 +501,6 @@ export function QueueRow({
   dragging,
   dropTarget,
   disableTop,
-  pinned,
   displayTitle,
 }: QueueRowProps) {
   void idx; // Reserved for future use; parent already drives disableTop.
@@ -523,7 +517,6 @@ export function QueueRow({
     ? [{ kind: "now" }]
     : [
         { kind: "src", source: song.source },
-        ...(pinned ? [{ kind: "pin" as const }] : []),
         { kind: "by", name: song.addedBy.name, emoji: song.addedBy.emoji },
         { kind: "time", ts: song.addedAt },
       ];

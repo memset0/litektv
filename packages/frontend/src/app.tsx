@@ -415,12 +415,7 @@ export default function App() {
   const topSong = (id: string) => send({ type: "queue.top", id });
   const deleteSong = (id: string) => send({ type: "queue.remove", id });
   const shuffle = () => send({ type: "queue.shuffle" });
-  const queueMode = room.queueMode ?? "fifo";
-  const toggleQueueMode = () =>
-    send({
-      type: "queue.mode",
-      mode: queueMode === "round-robin" ? "fifo" : "round-robin",
-    });
+  const interleave = () => send({ type: "queue.interleave" });
   const advanceQueue = () => send({ type: "track.next" });
   const replayPrev = () => send({ type: "track.prev" });
   const sendDanmaku = (text: string) => send({ type: "danmaku", text });
@@ -535,23 +530,22 @@ export default function App() {
                 <>
                   <button
                     type="button"
-                    className={`queue-mode-btn ${queueMode === "round-robin" ? "is-rr" : ""}`}
-                    onClick={toggleQueueMode}
-                    title={
-                      queueMode === "round-robin"
-                        ? "当前：每人轮流播放（abcabc…），点击切回顺序播放"
-                        : "当前：按点歌顺序播放，点击切换为每人轮流播放（abcabc…）"
-                    }
+                    className="queue-sort-btn"
+                    onClick={interleave}
+                    disabled={room.queue.length < 2}
+                    title="按点歌人交替轮流排序（abcabc…），历史记录不变"
                   >
-                    {queueMode === "round-robin" ? "轮流" : "顺序"}
+                    轮流排
                   </button>
-                  <IconBtn
-                    glyph={Glyph.shuffle}
-                    title="Shuffle"
-                    color="cyan"
+                  <button
+                    type="button"
+                    className="queue-sort-btn"
                     onClick={shuffle}
                     disabled={room.queue.length < 2}
-                  />
+                    title="随机打乱待播列表，历史记录不变"
+                  >
+                    随机排
+                  </button>
                 </>
               )}
             </div>
@@ -621,7 +615,6 @@ export default function App() {
                             dragging={isDragging}
                             dropTarget={isDropTarget}
                             disableTop={i === 0}
-                            pinned={queueMode === "round-robin" && !!s.pinned}
                             displayTitle={formatSongTitle(s, favsMap)}
                           />
                         </div>

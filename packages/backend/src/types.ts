@@ -7,8 +7,6 @@ export interface AddedBy {
   anonymous: boolean;
 }
 
-export type QueueMode = "fifo" | "round-robin";
-
 export interface Song {
   id: string;
   source: Source;
@@ -28,10 +26,6 @@ export interface Song {
   addedBy: AddedBy;
   addedAt: number;
   finishedAt?: number;
-  /** True when explicitly pinned to the front while in round-robin mode. */
-  pinned?: boolean;
-  /** Monotonic base order used to preserve FIFO order when toggling modes. */
-  fifoOrder?: number;
 }
 
 export interface UserPresence {
@@ -56,10 +50,6 @@ export interface RoomState {
   users: Record<string, UserPresence>;
   danmaku: DanmakuMsg[];
   rev: number;
-  /** Playback ordering strategy: "fifo" (default) or "round-robin" (per-person fair rotation). */
-  queueMode?: QueueMode;
-  /** Per-owner rotation cycle for round-robin mode (next owner first). */
-  roundRobinOrder?: string[];
 }
 
 export interface ParsedSongMeta {

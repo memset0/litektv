@@ -160,7 +160,11 @@ function NowPlayingBar({ current, hasPrev, hasNext, onNext, onPrev, titleOverrid
         {current ? (
           <>
             <span className="src-tag" data-src={current.source}>
-              {current.source === "yt" ? "YouTube" : "Bilibili"}
+              {current.source === "yt"
+                ? "YouTube"
+                : current.source === "ncm"
+                  ? "网易云音乐"
+                  : "Bilibili"}
             </span>
             <span className="np-by">
               {current.addedBy.emoji} {current.addedBy.name}

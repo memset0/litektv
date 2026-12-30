@@ -1,4 +1,4 @@
-export type Source = "yt" | "bili";
+export type Source = "yt" | "bili" | "ncm";
 
 export interface AddedBy {
   id?: string;

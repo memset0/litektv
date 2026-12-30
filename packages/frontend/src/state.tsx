@@ -7,7 +7,7 @@
 // server.
 
 import { useCallback, useEffect, useState } from "react";
-import type { Favorite, RoomState, Song, SongRef } from "@litektv/types";
+import type { Favorite, RoomState, Song, SongRef, Source } from "@litektv/types";
 
 const ME_KEY = "ktv:me";
 
@@ -127,7 +127,7 @@ export type WsMessage =
   | { type: "favorite.add"; song: Record<string, unknown> }
   | {
       type: "favorite.update";
-      source: "yt" | "bili";
+      source: Source;
       videoId: string;
       page: number;
       displayTitle?: string | null;
@@ -136,7 +136,7 @@ export type WsMessage =
     }
   | {
       type: "favorite.remove";
-      source: "yt" | "bili";
+      source: Source;
       videoId: string;
       page: number;
     }
@@ -340,7 +340,7 @@ export interface FavoritePatch {
 }
 
 export interface FavoriteKey {
-  source: "yt" | "bili";
+  source: Source;
   videoId: string;
   page: number;
 }
@@ -362,9 +362,9 @@ function favoriteKeyOf(song: {
   source?: string;
   videoId?: string;
   page?: number;
-}): { source: "yt" | "bili"; videoId: string; page: number } | null {
+}): { source: Source; videoId: string; page: number } | null {
   if (!song?.source || !song.videoId) return null;
-  if (song.source !== "yt" && song.source !== "bili") return null;
+  if (song.source !== "yt" && song.source !== "bili" && song.source !== "ncm") return null;
   const page = song.source === "bili" ? (song.page ?? 1) : 0;
   return { source: song.source, videoId: song.videoId, page };
 }

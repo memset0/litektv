@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DanmakuMsg, Song } from "@litektv/types";
+import { NeteasePlayer } from "./netease-player";
 import { embedUrl, fetchMeta, type MetaResult } from "./urlparse";
 
 declare global {
@@ -218,9 +219,13 @@ export function Player({ song, onMeta, danmakuItems }: PlayerProps) {
           <div className="player-empty-inner">
             <div className="player-empty-mono">[ no signal ]</div>
             <div className="player-empty-cta">
-              Paste a Bilibili / YouTube link on the right to start the night
+              Paste a Bilibili / YouTube / NetEase link on the right to start the night
             </div>
           </div>
+        </div>
+      ) : song.source === "ncm" ? (
+        <div className="player-wrap">
+          <NeteasePlayer song={song} />
         </div>
       ) : (
         <div className="player-wrap">

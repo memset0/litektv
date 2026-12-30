@@ -42,7 +42,7 @@ const favoriteLimiter = new RateLimiter(config.rateLimits.favorite.perMinute);
 
 const songSchema = z.object({
   id: z.string().optional(),
-  source: z.enum(["yt", "bili"]),
+  source: z.enum(["yt", "bili", "ncm"]),
   videoId: z.string().min(1).max(64),
   page: z.number().int().min(1).optional(),
   cid: z.number().int().nonnegative().optional(),
@@ -66,7 +66,7 @@ const helloSchema = z.object({
 });
 
 const songRefSchema = z.object({
-  source: z.enum(["yt", "bili"]),
+  source: z.enum(["yt", "bili", "ncm"]),
   videoId: z.string().min(1).max(64),
   page: z.number().int().min(1).optional(),
   cid: z.number().int().nonnegative().optional(),
@@ -77,7 +77,7 @@ const songRefSchema = z.object({
 // whatever extra fields the client sent.
 const favoriteAddSongSchema = z
   .object({
-    source: z.enum(["yt", "bili"]),
+    source: z.enum(["yt", "bili", "ncm"]),
     videoId: z.string().min(1).max(64),
     page: z.number().int().min(1).optional(),
     cid: z.number().int().nonnegative().optional(),
@@ -123,7 +123,7 @@ const incoming = z.discriminatedUnion("type", [
   z.object({ type: z.literal("favorite.list") }),
   z.object({
     type: z.literal("favorite.update"),
-    source: z.enum(["yt", "bili"]),
+    source: z.enum(["yt", "bili", "ncm"]),
     videoId: z.string().min(1).max(64),
     page: z.number().int().min(0).max(99999),
     displayTitle: z.string().max(300).nullable().optional(),
@@ -132,7 +132,7 @@ const incoming = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("favorite.remove"),
-    source: z.enum(["yt", "bili"]),
+    source: z.enum(["yt", "bili", "ncm"]),
     videoId: z.string().min(1).max(64),
     page: z.number().int().min(0).max(99999),
   }),
@@ -409,7 +409,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
             duration = duration ?? meta.duration;
             cid = cid ?? meta.cid;
           } catch {
-            title = title ?? `${ref.source === "yt" ? "YouTube" : "Bilibili"} ${ref.videoId}`;
+            title = title ?? `${ref.source === "yt" ? "YouTube" : ref.source === "ncm" ? "网易云音乐" : "Bilibili"} ${ref.videoId}`;
           }
         }
         song = {
@@ -417,7 +417,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
           videoId: ref.videoId,
           page,
           cid,
-          title: title ?? `${ref.source === "yt" ? "YouTube" : "Bilibili"} ${ref.videoId}`,
+          title: title ?? `${ref.source === "yt" ? "YouTube" : ref.source === "ncm" ? "网易云音乐" : "Bilibili"} ${ref.videoId}`,
           thumb: thumb ?? null,
           duration,
           addedBy: fallbackAddedBy,
@@ -525,7 +525,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
           duration = duration ?? meta.duration;
           cid = cid ?? meta.cid;
         } catch {
-          title = title ?? `${fav.source === "yt" ? "YouTube" : "Bilibili"} ${fav.videoId}`;
+          title = title ?? `${fav.source === "yt" ? "YouTube" : fav.source === "ncm" ? "网易云音乐" : "Bilibili"} ${fav.videoId}`;
         }
       }
       // Stamp the favoriter — server-side from presence so a client can't
@@ -541,7 +541,7 @@ async function handleMessage(s: ConnState, parsed: z.infer<typeof incoming>) {
         source: fav.source,
         videoId: fav.videoId,
         page,
-        title: title ?? `${fav.source === "yt" ? "YouTube" : "Bilibili"} ${fav.videoId}`,
+        title: title ?? `${fav.source === "yt" ? "YouTube" : fav.source === "ncm" ? "网易云音乐" : "Bilibili"} ${fav.videoId}`,
         thumb: thumb ?? null,
         duration,
         addedBy,

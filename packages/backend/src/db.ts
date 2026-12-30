@@ -89,6 +89,13 @@ export function initDb(): void {
       fetched_at INTEGER NOT NULL
     );
 
+    -- Successful NetEase Cloud Music metadata + lyrics cache.
+    CREATE TABLE IF NOT EXISTS netease_metadata (
+      song_id    TEXT PRIMARY KEY,
+      data       TEXT NOT NULL,
+      fetched_at INTEGER NOT NULL
+    );
+
     -- Pending out-of-process song metadata patches for live rooms (e.g. local
     -- CLI curation of non-favorited queued songs). Drained by the running
     -- backend on PRAGMA data_version changes and applied via trackMeta().
@@ -537,6 +544,25 @@ export function putBilibiliMeta(videoId: string, data: unknown, fetchedAt: numbe
     INSERT INTO bilibili_metadata (video_id, data, fetched_at) VALUES (?, ?, ?)
     ON CONFLICT(video_id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at
   `).run(videoId, JSON.stringify(data), fetchedAt);
+}
+
+export function getNeteaseMeta(songId: string): { data: unknown; fetchedAt: number } | null {
+  const row = requireDb()
+    .prepare("SELECT data, fetched_at FROM netease_metadata WHERE song_id = ?")
+    .get(songId) as { data: string; fetched_at: number } | undefined;
+  if (!row) return null;
+  try {
+    return { data: JSON.parse(row.data), fetchedAt: row.fetched_at };
+  } catch {
+    return null;
+  }
+}
+
+export function putNeteaseMeta(songId: string, data: unknown, fetchedAt: number): void {
+  requireDb().prepare(`
+    INSERT INTO netease_metadata (song_id, data, fetched_at) VALUES (?, ?, ?)
+    ON CONFLICT(song_id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at
+  `).run(songId, JSON.stringify(data), fetchedAt);
 }
 
 export interface CachedThumb {

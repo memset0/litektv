@@ -36,6 +36,12 @@ export function extractFromText(text: string): ExtractedRef | null {
   if (m && m[1]) return { source: "bili", videoId: m[1] };
   m = t.match(/\/video\/av(\d+)/i);
   if (m && m[1]) return { source: "bili", videoId: "av" + m[1] };
+
+  // ── NetEase Cloud Music ────────────────────────────────────
+  m = t.match(/(?:y\.)?music\.163\.com\/(?:#\/)?(?:m\/)?song\?(?:[^#\s]*&)?id=(\d{1,16})/i);
+  if (m && m[1]) return { source: "ncm", videoId: m[1] };
+  m = t.match(/(?:y\.)?music\.163\.com\/(?:#\/)?(?:m\/)?song\/(\d{1,16})/i);
+  if (m && m[1]) return { source: "ncm", videoId: m[1] };
   return null;
 }
 
@@ -102,10 +108,14 @@ export async function parseAddSong(text: string): Promise<ParsedSong | Extracted
   catch (e) {
     const direct = extractFromText(candidate);
     if (direct) return direct;
-    if (/b23\.tv\//i.test(candidate) || /^https?:\/\/(www\.)?bili2233\.cn/i.test(candidate)) {
+    if (
+      /b23\.tv\//i.test(candidate) ||
+      /^https?:\/\/(www\.)?bili2233\.cn/i.test(candidate) ||
+      /163cn\.tv\//i.test(candidate)
+    ) {
       return resolveShortLink(candidate);
     }
-    const msg = e instanceof Error && e.message ? "解析失败：" + e.message : "无法识别该链接（仅支持 Bilibili / YouTube）";
+    const msg = e instanceof Error && e.message ? "解析失败：" + e.message : "无法识别该链接（支持 Bilibili / YouTube / 网易云音乐）";
     throw new Error(msg);
   }
 }
@@ -180,11 +190,13 @@ export function embedUrl(
 
 export function fallbackTitle(song: { source: Source; videoId: string }): string {
   if (song.source === "yt") return `YouTube · ${song.videoId}`;
+  if (song.source === "ncm") return `网易云音乐 · ${song.videoId}`;
   return `Bilibili · ${song.videoId}`;
 }
 
 export function thumbUrl(song: { source: Source; videoId: string }): string | null {
   if (song.source === "yt") return `https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg`;
+  if (song.source === "ncm") return `/api/thumb?source=ncm&id=${encodeURIComponent(song.videoId)}`;
   return null;
 }
 
@@ -201,12 +213,12 @@ export async function fetchMeta(song: { source: Source; videoId: string; page?: 
         const j = await res.json();
         return { title: j.title || null, thumb: j.thumbnail_url || thumbUrl(song) };
       }
-    } else if (song.source === "bili") {
+    } else if (song.source === "bili" || song.source === "ncm") {
       const meta = await parseViaBackend({ ref: {
         source: song.source, videoId: song.videoId, page: song.page,
       } });
       // Keep the existing title if the backend is still returning a placeholder.
-      const fallback = `Bilibili ${song.videoId}`;
+      const fallback = song.source === "ncm" ? `网易云音乐 ${song.videoId}` : `Bilibili ${song.videoId}`;
       return { title: meta.title && meta.title !== fallback ? meta.title : null, thumb: meta.thumb || null };
     }
   } catch {}

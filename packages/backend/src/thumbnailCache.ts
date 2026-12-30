@@ -1,5 +1,6 @@
 import { getOrFetchBilibiliMeta } from "./bilibiliMeta.js";
 import { type CachedThumb, getThumb, putThumb } from "./db.js";
+import { getOrFetchNeteaseMeta } from "./neteaseMeta.js";
 import type { Source } from "./types.js";
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -37,6 +38,14 @@ async function fetchBilibiliThumb(videoId: string): Promise<FetchedImage> {
   return fetchImage(picUrl, { referer: "https://www.bilibili.com/" });
 }
 
+async function fetchNeteaseThumb(videoId: string): Promise<FetchedImage> {
+  const meta = await getOrFetchNeteaseMeta(videoId);
+  if (!meta.pic) throw new Error("ncm metadata missing cover");
+  const base = meta.pic.replace(/^http:\/\//i, "https://");
+  const picUrl = base.includes("?") ? base : `${base}?param=640y640`;
+  return fetchImage(picUrl, { referer: "https://music.163.com/" });
+}
+
 /**
  * Read a cover from cache, or fetch + cache it on miss.
  * Throws on upstream failure; the caller decides the HTTP response status.
@@ -54,7 +63,9 @@ async function fetchAndCacheThumb(
   try {
     fetched = source === "yt"
       ? await fetchYouTubeThumb(videoId)
-      : await fetchBilibiliThumb(videoId);
+      : source === "ncm"
+        ? await fetchNeteaseThumb(videoId)
+        : await fetchBilibiliThumb(videoId);
   } catch (e) {
     // On error, keep any stale row we have rather than poisoning the cache.
     if (cached) return cached;

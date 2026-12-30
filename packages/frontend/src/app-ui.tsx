@@ -313,7 +313,7 @@ export function AddSongInput({ onAdd, me, onOpenCatalog }: AddSongInputProps) {
         <span className="add-icon">{Glyph.link}</span>
         <input
           className="add-field"
-          placeholder="Paste a Bilibili / YouTube link (b23.tv / youtu.be ok)"
+          placeholder="粘贴 Bilibili / YouTube / 网易云音乐链接"
           value={val}
           onChange={(e) => setVal(e.target.value)}
           onKeyDown={(e) => {
@@ -371,7 +371,9 @@ export function CoverThumb({ source, videoId }: CoverThumbProps) {
   const src = useMemo<string | null>(() => {
     if (!source || !videoId) return null;
     if (source === "yt") return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-    if (source === "bili") return `/api/thumb?source=bili&id=${encodeURIComponent(videoId)}`;
+    if (source === "bili" || source === "ncm") {
+      return `/api/thumb?source=${source}&id=${encodeURIComponent(videoId)}`;
+    }
     return null;
   }, [source, videoId]);
   useEffect(() => { setFailed(false); }, [src]);
@@ -444,7 +446,7 @@ export function SongCard({
         <div className="song-card-sub">
           {srcBit ? (
             <span className="song-card-src src-tag" data-src={srcBit.source}>
-              {srcBit.source === "yt" ? "YT" : "Bili"}
+              {srcBit.source === "yt" ? "YT" : srcBit.source === "ncm" ? "网易云" : "Bili"}
             </span>
           ) : null}
           {byBit ? (

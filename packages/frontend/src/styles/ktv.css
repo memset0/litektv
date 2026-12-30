@@ -553,6 +553,7 @@
 }
 .src-tag[data-src="yt"] { background: rgba(255,0,68,0.18); color: #ff5577; border: 1px solid rgba(255,0,68,0.3); }
 .src-tag[data-src="bili"] { background: rgba(0,174,236,0.18); color: #4dd6ff; border: 1px solid rgba(0,174,236,0.3); }
+.src-tag[data-src="ncm"] { background: rgba(230,0,38,0.2); color: #ff6b72; border: 1px solid rgba(230,0,38,0.38); }
 
 /* ── Users strip ─────────────────────────────────────────── */
 .users-strip {

@@ -73,8 +73,8 @@ function parseCliArgs(argv: string[]): CliInputs {
   const src = positionals[0]!;
   const videoId = positionals[1]!;
   const pageStr = positionals[2]!;
-  if (src !== "yt" && src !== "bili") {
-    console.error(`bad source: ${src} (expected yt or bili)`);
+  if (src !== "yt" && src !== "bili" && src !== "ncm") {
+    console.error(`bad source: ${src} (expected yt, bili, or ncm)`);
     process.exit(2);
   }
   const page = Number(pageStr);
